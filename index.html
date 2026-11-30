@@ -126,7 +126,7 @@ const PRE=[
  {q:'¿Los fallos de la noche son de red o del dispositivo?',rows:'franja',cols:'cat',m:'n',f:{}},
  {q:'¿Cuántas sesiones cumplen la meta de 150 ms?',rows:'estado',cols:'rango',m:'n',f:{}},
  {q:'Novatos en VR en la noche',rows:'estado',cols:'edad',m:'lat_prom',f:{exp:['ninguna'],franja:['Noche']}}];
-const S={tab:'cubo',rows:'hora',cols:'none',m:'lat_prom',f:{},demoA:'Sinaloa',demoB:'Jalisco',etl:0};
+const S={op:null,dimNew:'auto',tab:'cubo',rows:'hora',cols:'none',m:'lat_prom',f:{},demoA:'Sinaloa',demoB:'Jalisco',etl:0};
 const uniq=(k)=>[...new Set(R.map(r=>r[k]))];
 const sorted=(k,vals)=>{const o=ORD[k];return vals.sort((a,b)=>o?o.indexOf(a)-o.indexOf(b):(a==='Sin error'||a==='Sin dato')?1:(b==='Sin error'||b==='Sin dato')?-1:a.localeCompare(b,'es'))};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -155,11 +155,28 @@ function vCubo(){
   <div class="fgrid">${FILT.map(([k,n])=>`<div><span class="lbl">${n}</span><div class="chips">${sorted(k,uniq(k)).map(v=>`<button class="chip" aria-pressed="${!!(S.f[k]&&S.f[k].includes(v))}" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div></div>`).join('')}</div>
   <div class="mode"><span class="tag">${mode}</span><span class="note">${d.length} de ${R.length} sesiones · <button class="btn" id="clr">Quitar filtros</button></span></div>
  </div>
- <div id="out">${tabla(d)}</div>`}
+ <div id="out">${tabla(d)}</div>
+ <div id="opout">${tablaOp(d)}</div>`}
+
+/* ---------- tabla aparte de cada movimiento (roll-up, drill-down, pivot) ---------- */
+const OPNAME={up:'▲ Roll-up',dn:'▼ Drill-down',pv:'⇄ Pivot'};
+const NEWD=['exp','edad','franja','cat','genero'];
+function dimNueva(){if(S.dimNew!=='auto'&&S.dimNew!==S.rows&&S.dimNew!==S.cols)return S.dimNew;return NEWD.find(k=>k!==S.rows&&k!==S.cols)||'exp'}
+function tablaOp(d){
+ if(!S.op||!d.length)return '';
+ const o=S.op,dn=dimNueva(),lab=k=>FIELDS[k],M=MEAS[S.m];
+ const what=o.t==='pv'?`Los ejes se rotaron: <b>${lab(o.from[0])}</b> pasó a columnas y <b>${lab(o.from[1])}</b> pasó a filas.`
+  :`El nivel de las filas cambió de <b>${lab(o.from)}</b> a <b>${lab(o.to)}</b>.`;
+ const opts=Object.entries(FIELDS).filter(([k])=>k!==S.rows&&k!=='rango'&&!HIER.some(h=>h.includes(k)&&h.includes(S.rows)&&k!==dn)).map(([k,n])=>`<option value="${k}"${dn===k?' selected':''}>${n}</option>`).join('');
+ return `<div class="box" style="margin-top:14px"><div class="row" style="justify-content:space-between;gap:10px">
+  <div><div class="lbl">Tabla aparte de la operación</div><h3 style="margin:2px 0 4px">${OPNAME[o.t]} con una nueva dimensión: ${esc(lab(dn).split('›')[0].trim())}</h3></div>
+  <div class="ctl"><label for="selN">Nueva dimensión</label><select id="selN">${opts}</select></div></div>
+  <p class="note" style="margin:0 0 8px">${what} Esta tabla repite la operación y agrega como columnas la dimensión <b>${esc(lab(dn))}</b>, para ver si el resultado cambia según ella (medida: ${M.n}).</p>
+  ${tabla(d,S.rows,dn)}</div>`}
 function groupBy(d,fn){const m=new Map();d.forEach(r=>{const k=fn(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return m}
-function tabla(d){
+function tabla(d,rk=S.rows,ck=S.cols){
  if(!d.length)return '<div class="box">Ningún dato cumple los filtros. Quita alguno para volver a ver el cubo.</div>';
- const M=MEAS[S.m],rk=S.rows,ck=S.cols;
+ const M=MEAS[S.m];
  const rows=sorted(rk,[...new Set(d.map(r=>r[rk]))]);
  const cols=ck==='none'?[]:sorted(ck,[...new Set(d.map(r=>r[ck]))]);
  const byR=groupBy(d,r=>r[rk]);
@@ -182,10 +199,10 @@ function tabla(d){
  return h+`<div class="note"><span class="tag">${M.t}</span> ${M.why}${best&&M.bad!==undefined?` Valor más alto: <span class="hl">${lab}</span> con ${M.fmt(best.v)}.`:''}<br>Las celdas con * tienen menos de 5 sesiones y no se exportarían (k = 5).</div>`}
 function bCubo(){
  const up=()=>{$('#out').innerHTML=tabla(filtered())};
- $('#main').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const p=PRE[b.dataset.p];Object.assign(S,{rows:p.rows,cols:p.cols,m:p.m,f:JSON.parse(JSON.stringify(p.f))});render()});
- $('#selR').onchange=e=>{S.rows=e.target.value;render()};$('#selC').onchange=e=>{S.cols=e.target.value;render()};$('#selM').onchange=e=>{S.m=e.target.value;render()};
- $('#pv').onclick=()=>{if(S.cols==='none')return;[S.rows,S.cols]=[S.cols,S.rows];render()};
- const step=d=>{const h=HIER.find(x=>x.includes(S.rows));if(!h)return;const i=h.indexOf(S.rows)+d;if(i>=0&&i<h.length){S.rows=h[i];render()}};
+ $('#main').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const p=PRE[b.dataset.p];S.op=null;Object.assign(S,{rows:p.rows,cols:p.cols,m:p.m,f:JSON.parse(JSON.stringify(p.f))});render()});
+ $('#selR').onchange=e=>{S.rows=e.target.value;S.op=null;render()};$('#selC').onchange=e=>{S.cols=e.target.value;S.op=null;render()};if($('#selN'))$('#selN').onchange=e=>{S.dimNew=e.target.value;render()};$('#selM').onchange=e=>{S.m=e.target.value;render()};
+ $('#pv').onclick=()=>{if(S.cols==='none')return;S.op={t:'pv',from:[S.rows,S.cols]};[S.rows,S.cols]=[S.cols,S.rows];render()};
+ const step=d=>{const h=HIER.find(x=>x.includes(S.rows));if(!h)return;const i=h.indexOf(S.rows)+d;if(i>=0&&i<h.length){S.op={t:d<0?'up':'dn',from:S.rows,to:h[i]};S.rows=h[i];render()}};
  $('#up').onclick=()=>step(-1);$('#dn').onclick=()=>step(1);
  $('#clr').onclick=()=>{S.f={};render()};
  $('#main').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const k=c.dataset.k,v=c.dataset.v;const a=S.f[k]||(S.f[k]=[]);const i=a.indexOf(v);i>=0?a.splice(i,1):a.push(v);render()})}
