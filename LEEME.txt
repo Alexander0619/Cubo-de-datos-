@@ -1,0 +1,62 @@
+CUBO DE DATOS - STREAMING DE PC A OCULUS
+=========================================
+
+REQUISITOS
+- SQL Server 2016 SP1 o superior (Express o LocalDB sirven).
+- SSMS, Azure Data Studio o sqlcmd. Cada archivo usa GO como separador de lotes.
+- Los scripts de SQL Server se validaron solo en sintaxis; la misma lógica se probó
+  completa en SQLite (carpeta sqlite_pruebas). Si algo falla en tu servidor, copia el
+  mensaje de error para corregirlo.
+
+ORDEN DE EJECUCION (carpeta sql/)
+1. 01_esquema_completo.sql
+   Crea la base StreamingOculus (si no existe), todas las tablas, índices, catálogo de
+   errores, metadatos, vistas v_cubo_calidad y v_export_anonimo, y el procedimiento
+   sp_cargar_telemetria. Ejecutar UNA vez sobre una base vacía.
+2. 02_datos_prueba.sql  (opcional, datos SIMULADOS)
+   Inserta 940 filas crudas en stg_telemetria (30 se rechazan y 10 se corrigen a propósito)
+   y ejecuta el ETL. Al final muestra la bitácora y cuántos hechos se cargaron:
+   se esperan 910 cargados y 30 rechazados.
+3. 03_consultas_cubo.sql
+   11 consultas: roll-up, drill-down, p95 (holística), slice, dice, pivot, rangos de
+   latencia, CUBE, resumen precalculado, k-anonimato (k=5) y rechazos del ETL.
+4. 04_limpiar_datos_prueba.sql
+   Vacía los datos de prueba antes de usar datos reales.
+5. 05_migracion_cuentas_encuesta.sql
+   Solo para una base ya creada con la versión anterior del esquema. Agrega el rango de edad
+   15-17, los campos de proveedor y encuesta en usuarios, la tabla consentimientos y los
+   procedimientos sp_guardar_encuesta y sp_registrar_aceptacion. Es idempotente. Si instaló el
+   01_esquema_completo.sql actual, ya incluye todo esto.
+
+solo_tablas_sin_etl.sql: únicamente la creación de tablas (sin datos, vistas ni ETL).
+No ejecutar junto con 01_esquema_completo.sql.
+
+USO CON DATOS REALES
+INSERT INTO dbo.stg_telemetria (device, fecha_evento, pais, estado, ciudad, rango_edad,
+  genero, experiencia_vr, nombre_error, latencia, tiempo_respuesta, paquetes_perdidos, controles)
+VALUES (...);
+EXEC dbo.sp_cargar_telemetria;
+
+DIAGRAMAS (carpeta diagramas/)
+01 modelo en estrella        02 tablas de apoyo (ETL, resumen, metadatos)
+03 retículo de cuboides      04 jerarquías de conceptos
+05 arquitectura de tres capas   06 flujo del ETL
+
+OTROS
+- cubo_interactivo.html: abre en el navegador; cubo con datos simulados y todas las operaciones OLAP.
+- sqlite_pruebas/: versión SQLite del esquema, ETL y consultas, con el generador de datos simulados.
+
+CAMBIOS RESPECTO A LA VERSIÓN ANTERIOR
+- datos_telemetria usa id_registro como llave (device deja de ser llave).
+- Nuevas tablas: stg_telemetria, res_calidad_estado_hora, meta_diccionario, meta_jerarquia, meta_etl_log.
+- Nueva vista v_cubo_calidad; v_export_anonimo ya no incluye device.
+- Pendiente de decidir: la columna de sal y el verificador del login (no se tocó).
+
+--- v2 (23-nov-2026) ---
+- Datos simulados con 8 paises (Mexico, Estados Unidos, Colombia, Peru, Chile, Brasil, Argentina, Espana); el servidor se asume en Mexico.
+- telemetria_simulada.csv = los mismos 940 registros que sql/02_datos_prueba.sql (910 se cargan, 30 se rechazan).
+- cubo_interactivo.html es una sola pagina sin servidor: se puede publicar tal cual (solo lectura, cada visitante manipula su propia copia).
+
+Cambios (30 nov 2026)
+- cubo_interactivo.html: al usar Roll-up, Drill-down o Pivot aparece debajo de la tabla principal una tabla aparte que repite la operación y agrega una nueva dimensión (por defecto del perfil del usuario; se puede cambiar en "Nueva dimensión").
+- sql/06_consultas_cubo_perfil.sql: consultas 12 a 14 (roll-up, drill-down y pivot con la dimensión Perfil del usuario).
